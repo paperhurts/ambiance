@@ -381,7 +381,8 @@ Hit landHit(vec3 p,float t,float px){
     alb*=mix(1.0,0.5,wet*beach);gloss=(0.02+0.12*wet)*beach;
   }
   // trees: dark, and rough to the light
-  float tr=smoothstep(0.3,1.5,hs[0]-l0.y);
+  // (a ray that goes in at a pine's steep flank can end a hair outside it, where the ground is bare: ask round about as well)
+  float tr=smoothstep(0.3,1.5,(p.x>118.0?max(hs[0],max(max(hs[4],hs[5]),max(hs[6],hs[7]))-0.5*r):hs[0])-l0.y);
   alb=mix(alb,vec3(0.010,0.019,0.011)*(0.7+0.6*n2),tr);
   n=normalize(mix(n,vec3(0.0,1.0,0.0),0.35*tr));
   h.alb=alb;h.n=n;h.dist=t;h.id=0.0;h.glass=0.0;h.gloss=gloss;h.solid=1.0;h.mat=1.0;
