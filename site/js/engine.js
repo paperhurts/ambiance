@@ -379,6 +379,17 @@ class BedLayer extends Layer {
       p.pan.value = def.pan;
       this.mod.disconnect();
       this.mod.connect(p).connect(this.out);
+    } else if (def.space) {
+      // a bed that comes from somewhere (reeds at your left, voices across the water): it keeps one
+      // place, and in headphones mode is heard from there. How loud it is stays the slider's business.
+      const p = this.ctx.createPanner();
+      p.panningModel = this.engine.hrtf ? 'HRTF' : 'equalpower';
+      p.distanceModel = 'linear';
+      p.rolloffFactor = 0;
+      setPosition(p, val(def.space.az, 0), val(def.space.el, 0), val(def.space.dist, 10), this.ctx.currentTime);
+      this.mod.disconnect();
+      this.mod.connect(p).connect(this.out);
+      this.panner = p;
     }
     this.input = head;
     this.voice = null;
@@ -947,7 +958,17 @@ export class Scene {
   tick(now) {
     for (const [name, spec] of Object.entries(this.def.drivers || {})) {
       const st = this.driverState[name];
-      if (spec.ramp) {
+      if (spec.ramp && spec.sleep) {
+        // the same journey, but one that ends with the evening: it takes `ramp` seconds, or less if
+        // a sleep timer will run out first, so the last of it arrives just before the sound fades
+        const v = this.drivers[name];
+        const dt = Math.max(0, now - (st.at ?? now));
+        st.at = now;
+        let rate = 1 / spec.ramp;
+        const left = this.engine.sleepAt ? (this.engine.sleepAt - Date.now()) / 1000 - 30 : Infinity;
+        if (left < (1 - v) * spec.ramp) rate = (1 - v) / Math.max(left, 20);
+        this.drivers[name] = clamp(v + rate * dt, 0, 1);
+      } else if (spec.ramp) {
         // a slow, one-way journey (dawn): 0 → 1 over `ramp` seconds, then holds
         this.drivers[name] = clamp((now - this.started) / spec.ramp + (spec.start ?? 0), 0, 1);
       } else if (spec.cycle) {
@@ -1235,6 +1256,8 @@ export class Engine extends EventTarget {
   setHeadphones(on) {
     this.hrtf = on;
     store.set('headphones', on);
+    // shots are placed afresh each time they sound; a bed with a place keeps its panner, so tell it
+    for (const l of this.scene?.layers.values() || []) if (l.panner) l.panner.panningModel = on ? 'HRTF' : 'equalpower';
   }
 
   setLevel(id, v) {

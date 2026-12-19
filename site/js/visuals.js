@@ -3,17 +3,20 @@
 // (rain, water, snow, light) are redrawn, at most 30 times a second, and nothing is drawn
 // while the page is hidden or dimmed.
 //
-// Two scenes are not paintings: Storm at Sea and Forest Waterfall are worked out in three
-// dimensions on the graphics chip (storm3d.js, waterfall3d.js). The paintings of them below are
-// what's shown where that can't be done.
+// Three scenes are not paintings: Storm at Sea, Forest Waterfall and Across the Lake are worked
+// out in three dimensions on the graphics chip (storm3d.js, waterfall3d.js, grounds3d.js). The
+// paintings of them below are what's shown where that can't be done.
 
 import { Storm3D } from './storm3d.js';
 import { Waterfall3D } from './waterfall3d.js';
+import { Grounds3D, TOWERS as KEEP_TOWERS, HALL as KEEP_HALL, CLOCK as KEEP_CLOCK, PLACE, frameOf, moonAt, litAt } from './grounds3d.js';
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
+// how often a painting is drawn: 30 times a second, or fewer with ?fps= in the address (a picture left up all day)
+const FPS = clamp(Number(new URLSearchParams(location.search).get('fps')) || 30, 5, 30);
 
 // a colour as [r, g, b], from '#rrggbb' or 'rgb(r,g,b)' (so mixes can be mixed again)
 function hex(c) {
@@ -157,7 +160,7 @@ class Painting {
       if (!this.running) return;
       this.raf = requestAnimationFrame(loop);
       const dt = (now - last) / 1000;
-      if (dt < 1 / 31) return; // cap at ~30 fps to save battery
+      if (dt < 1 / (FPS + 1)) return; // cap at ~30 fps to save battery
       last = now;
       if (document.hidden) return;
       this.t += Math.min(dt, 0.1);
@@ -13416,6 +13419,361 @@ class StormySea extends Afloat {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Across the lake, painted: what's shown where the place itself can't be built (grounds3d.js), and
+// while it is being surveyed. It is the same shore and the same castle: everything is put on the
+// canvas where the place has it (its towers come from the same table), seen through the same lens,
+// and the night goes on in the same way, the windows going out by the same numbers.
+class Grounds extends Painting {
+  build() {
+    const { w, h } = this;
+    this.tune ||= {}; // hold a value still: { night, rain } (tests and stills)
+    this.night ??= 0;
+    this.owls = [];
+    let seed = 20261219;
+    const r = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    const V = frameOf('shore', w, h);
+    // where a place in the world falls on the canvas: [x, y, how far off]
+    const spot = (x, y, z) => {
+      const d = [x - V.cam[0], y - V.cam[1], z - V.cam[2]];
+      const f = Math.max(0.05, d[0] * V.F[0] + d[1] * V.F[1] + d[2] * V.F[2]);
+      const sx = ((d[0] * V.R[0] + d[1] * V.R[1] + d[2] * V.R[2]) * V.fl) / f / V.asp[0];
+      const sy = ((d[0] * V.U[0] + d[1] * V.U[1] + d[2] * V.U[2]) * V.fl) / f / V.asp[1];
+      return [(sx * 0.5 + 0.5) * w, (0.5 - sy * 0.5) * h, f];
+    };
+    this.spot = spot;
+    const [CX, CZ] = PLACE.castle;
+    const wl = spot(CX, 0, CZ - 52)[1]; // the far waterline
+    this.wl = wl;
+    const m = (x, y, z) => spot(CX + x, y, CZ + z); // a place in the castle, from its middle
+
+    // ---- the land, the castle and the viaduct, painted twice: as they are in the last of the light, and as a shape against the night
+    const paint = (pal) => {
+      const c = layer(w, h);
+      const q = c.getContext('2d');
+      const poly = (pts, col) => {
+        q.fillStyle = col;
+        q.beginPath();
+        pts.forEach((p, i) => (i ? q.lineTo(p[0], p[1]) : q.moveTo(p[0], p[1])));
+        q.closePath();
+        q.fill();
+      };
+      // mountains and hills behind everything
+      hills(q, w, wl - 0.035 * h, 0.035 * h, pal.far, 5, 1.3);
+      hills(q, w, wl - 0.012 * h, 0.03 * h, pal.hills, 4, 4.0);
+      // the viaduct: a wall coming in from the left with arches through it
+      {
+        const v = PLACE.viaduct;
+        const b = layer(w, h);
+        const bq = b.getContext('2d');
+        const P = (u, y) => spot(v.from[0] + v.dir[0] * u, y, v.from[1] + v.dir[1] * u);
+        bq.fillStyle = pal.stone;
+        bq.beginPath();
+        for (let u = -6; u <= v.len; u += 8) bq.lineTo(...P(u, v.deck + 1.1));
+        for (let u = v.len; u >= -6; u -= 8) bq.lineTo(...P(u, -2));
+        bq.fill();
+        bq.globalCompositeOperation = 'destination-out';
+        for (let u = 8; u < v.len; u += 16) {
+          bq.beginPath();
+          bq.moveTo(...P(u - 6.2, -2));
+          bq.lineTo(...P(u - 6.2, v.deck - 13));
+          for (let a = 1; a < 8; a++) bq.lineTo(...P(u - 6.2 * Math.cos((a / 8) * Math.PI), v.deck - 13 + 6.2 * Math.sin((a / 8) * Math.PI)));
+          bq.lineTo(...P(u + 6.2, v.deck - 13));
+          bq.lineTo(...P(u + 6.2, -2));
+          bq.fill();
+        }
+        q.drawImage(b, 0, 0);
+      }
+      // the crag, and the lawns running down from it to the right
+      poly([m(-140, -2, -52), m(-131, 30, -50), m(-124, 56, -46), m(-60, 59, -46), m(20, 56, -46), m(96, 57, -46), m(118, 30, -40), m(150, 8, -30), m(200, 3, -60), m(200, -2, -60)], pal.rock);
+      // the forest on the right, climbing its hill, pines along its skyline
+      {
+        const line = [[PLACE.hut[0] + 14, 2, PLACE.hut[2]], [160, 16, 432], [190, 34, 442], [225, 54, 452], [270, 74, 462], [330, 98, 470], [420, 120, 480]].map((p) => spot(...p));
+        poly([[line[0][0], wl + 2], ...line, [Math.max(w, line[line.length - 1][0]) + 4, wl + 2]], pal.woods);
+        for (let i = 0; i < 90; i++) {
+          const t = r() * (line.length - 1);
+          const k = Math.floor(t);
+          const x = lerp(line[k][0], line[k + 1][0], t - k);
+          const y = lerp(line[k][1], line[k + 1][1], t - k) + r() * 0.004 * h;
+          const sz = (0.006 + 0.008 * r()) * h;
+          poly([[x - sz * 0.32, y + sz * 0.5], [x, y - sz], [x + sz * 0.32, y + sz * 0.5]], pal.woods);
+        }
+      }
+      // the castle: its ranges, the hall, the clock tower, then the round towers, the furthest first
+      const box = (x0, x1, y0, y1, z, col) => poly([m(x0, y0, z), m(x0, y1, z), m(x1, y1, z), m(x1, y0, z)], col);
+      box(-72, -54, 50, 80, -13, pal.stone);
+      box(-72, -54, 80, 90, 0, pal.slate);
+      box(48, 80, 50, 82, -3, pal.stone);
+      box(48, 80, 82, 92, 6, pal.slate);
+      for (const [x0, z0, x1, z1] of [[-80, -14, -44, -26], [14, -24, 60, -20], [60, -20, 90, -8], [90, -8, 104, 10]]) poly([m(x0, 50, z0), m(x0, 71, z0), m(x1, 71, z1), m(x1, 50, z1)], pal.stone);
+      box(KEEP_HALL[0] - 33, KEEP_HALL[0] + 33, 50, 77, KEEP_HALL[1] - 10.5, pal.stone);
+      box(KEEP_HALL[0] - 33.7, KEEP_HALL[0] + 33.7, 77, 92, KEEP_HALL[1], pal.slate);
+      box(KEEP_CLOCK[0] - 6.5, KEEP_CLOCK[0] + 6.5, 50, 104, KEEP_CLOCK[1] - 6.5, pal.stone);
+      poly([m(KEEP_CLOCK[0] - 7.2, 104, KEEP_CLOCK[1]), m(KEEP_CLOCK[0], 130, KEEP_CLOCK[1]), m(KEEP_CLOCK[0] + 7.2, 104, KEEP_CLOCK[1])], pal.slate);
+      for (const [x, z, rad, top, tip] of [...KEEP_TOWERS].sort((a, b) => b[1] - a[1])) {
+        box(x - rad, x + rad, 50, top, z, pal.stone);
+        poly([m(x - rad - 1.2, top, z), m(x, tip, z), m(x + rad + 1.2, top, z)], pal.slate);
+      }
+      // the hut at the forest's edge, and the boathouse under the crag
+      {
+        const [hx, hy0, hz] = PLACE.hut;
+        poly([spot(hx - 3.2, hy0, hz), spot(hx - 3.2, hy0 + 2.9, hz), spot(hx + 3.2, hy0 + 2.9, hz), spot(hx + 3.2, hy0, hz)], pal.stone);
+        poly([spot(hx - 4.1, hy0 + 2.6, hz), spot(hx, hy0 + 7.2, hz), spot(hx + 4.1, hy0 + 2.6, hz)], pal.woods);
+        poly([spot(-29.5, 0, 434), spot(-29.5, 5.2, 434), spot(-23, 8.4, 434), spot(-16.5, 5.2, 434), spot(-16.5, 0, 434)], pal.stone);
+      }
+      return c;
+    };
+    this.dusk = paint({ far: '#4a5682', hills: '#343f66', rock: '#2b2a36', woods: '#161d27', stone: '#6f6a70', slate: '#343a4e' });
+    this.dark = paint({ far: '#141b36', hills: '#0d1328', rock: '#070a14', woods: '#05080f', stone: '#080b16', slate: '#060912' });
+
+    // ---- the windows: where each is, how big, and its number (which says when it goes out)
+    const wins = [];
+    const win = (x, y, z, ww, hh, num) => {
+      const a = m(x - ww / 2, y + hh / 2, z);
+      const b = m(x + ww / 2, y - hh / 2, z);
+      wins.push({ x: a[0], y: a[1], w: Math.max(1, b[0] - a[0]), h: Math.max(1.5, b[1] - a[1]), num, ph: r() * TAU, hue: r() });
+    };
+    for (let i = 0; i < 9; i++) win(KEEP_HALL[0] - 27.2 + i * 6.8, 65, KEEP_HALL[1] - 10.5, 2.7, 12.4, 1 + Math.floor(r() * 39));
+    KEEP_TOWERS.forEach(([x, z, rad, top], k) => {
+      for (let y = 60.5; y < top - 4; y += 4.7) for (let dx = -rad * 0.62; dx <= rad * 0.63; dx += 3.1) if (r() < 0.42) win(x + dx + (r() - 0.5), y, z - rad, 0.95, 2.1, 41 + Math.floor(r() * 209));
+      if (k === 0) win(x, top - 6.5, z - rad, 1.5, 3, 255); // the one that stays lit
+    });
+    for (let y = 61; y < 90; y += 5.2) if (r() < 0.6) win(KEEP_CLOCK[0] + (r() < 0.5 ? -2.2 : 2.2), y, KEEP_CLOCK[1] - 6.5, 0.6, 2.2, 41 + Math.floor(r() * 209));
+    {
+      const a = spot(PLACE.hut[0] + 1.2, PLACE.hut[1] + 2.0, PLACE.hut[2] - 3.2);
+      wins.push({ x: a[0] - 1, y: a[1], w: Math.max(2, 0.0025 * h), h: Math.max(2, 0.0025 * h), num: 254, ph: 1, hue: 0.3 });
+      const b = spot(-23, 2.2, 434);
+      wins.push({ x: b[0] - 0.003 * h, y: b[1] - 0.002 * h, w: 0.006 * h, h: 0.005 * h, num: 150, ph: 2, hue: 0.6 });
+    }
+    this.wins = wins;
+    this.glow = glowSprite([[0, 'rgba(255,190,90,0.55)'], [0.4, 'rgba(255,170,70,0.16)'], [1, 'rgba(255,160,60,0)']]);
+
+    // ---- the sky's stars, each with its own twinkle
+    const n = Math.round((w * wl) / (2600 * this.dpr * this.dpr));
+    this.stars = Array.from({ length: n }, () => ({ x: r() * w, y: r() ** 1.25 * wl * 0.97, s: (0.5 + r() ** 4 * 1.0) * this.dpr, ph: r() * TAU, f: 0.5 + r() * 2, warm: r() < 0.2 }));
+
+    // ---- what stands by us: pebbles, the jetty on its posts, reeds
+    const fg = layer(w, h);
+    const q = fg.getContext('2d');
+    const J = PLACE.jetty;
+    const jd = [J.to[0] - J.from[0], J.to[1] - J.from[1]];
+    const jl = Math.hypot(...jd);
+    const ju = [jd[0] / jl, jd[1] / jl];
+    const jp = (u, v, y) => spot(J.from[0] + ju[0] * u + ju[1] * v, y, J.from[1] + ju[1] * u - ju[0] * v);
+    const shore = spot(0, 0.02, 3.3)[1];
+    q.fillStyle = vgrad(q, shore, h, [[0, '#0d1018'], [1, '#1c1d22']]);
+    q.fillRect(0, shore, w, h - shore);
+    for (let i = 0; i < 500; i++) {
+      q.fillStyle = `rgba(${150 + r() * 60},${150 + r() * 55},${155 + r() * 50},${0.05 + r() * 0.13})`;
+      q.beginPath();
+      q.ellipse(r() * w, shore + r() ** 0.7 * (h - shore), (2 + r() * 5) * this.dpr, (1 + r() * 2) * this.dpr, 0, 0, TAU);
+      q.fill();
+    }
+    q.fillStyle = '#0c0b0d';
+    for (let u = jl - 0.35; u > 0.2; u -= 2.3) {
+      for (const v of [-0.78, 0.78]) {
+        const top = jp(u, v, J.y + (u > jl - 1 ? 0.75 : 0.32));
+        const foot = jp(u, v, -0.1);
+        const hw = (0.085 * V.fl * w) / top[2] / V.asp[0] / 2 + 1;
+        q.fillRect(top[0] - hw, top[1], hw * 2, foot[1] - top[1]);
+      }
+    }
+    q.fillStyle = '#1a1714';
+    q.beginPath();
+    [jp(0, -0.72, J.y), jp(jl, -0.72, J.y), jp(jl, 0.72, J.y), jp(0, 0.72, J.y)].forEach((p, i) => (i ? q.lineTo(p[0], p[1]) : q.moveTo(p[0], p[1])));
+    q.fill();
+    q.strokeStyle = 'rgba(0,0,0,0.5)';
+    q.lineWidth = Math.max(1, 0.0012 * h);
+    for (let u = 0.2; u < jl; u += 0.2) {
+      const a = jp(u, -0.72, J.y);
+      const b = jp(u, 0.72, J.y);
+      q.beginPath();
+      q.moveTo(a[0], a[1]);
+      q.lineTo(b[0], b[1]);
+      q.stroke();
+    }
+    this.fg = fg;
+    this.reeds = Array.from({ length: Math.round(w / (9 * this.dpr)) }, () => {
+      const x = r() * w;
+      const edge = Math.abs(x / w - 0.5) * 2; // taller toward the sides
+      return { x, h: (0.02 + 0.05 * r() + 0.16 * r() * Math.max(0, edge - 0.55) * 2.2) * h, lean: (r() - 0.5) * 0.5, ph: r() * TAU, head: r() < 0.4 };
+    });
+    this.boat = { at: spot(PLACE.boat[0], 0.1, PLACE.boat[2]), post: spot(PLACE.post[0], J.y + 0.6, PLACE.post[1]), bow: spot(PLACE.bow[0], 0.3, PLACE.bow[1]) };
+  }
+
+  event(e) {
+    // an owl goes over, near the moon, when one calls
+    if (e.type === 'shot' && e.layer === 'owls') this.at(e.at, () => this.owls.length < 2 && this.owls.push({ t0: this.t, dir: Math.random() < 0.5 ? 1 : -1, y: rand(-0.05, 0.05), dur: rand(9, 14) }));
+  }
+
+  frame(dt) {
+    const { g, w, h, t, wl } = this;
+    const d = this.drivers.night;
+    this.night = d != null ? d : Math.min(1, this.night + dt / 2700);
+    const night = this.tune.night ?? this.night;
+    const rain = this.tune.rain ?? clamp((this.engine.scene?.layers?.get('rain')?.level ?? 0) / 0.5, 0, 1);
+    const dusk = 1 - night;
+    // ---- the sky
+    g.fillStyle = vgrad(g, 0, wl, [
+      [0, mix(mix('#04060f', '#141d44', dusk * dusk), '#0a0d16', rain)],
+      [0.7, mix(mix('#0a1026', '#3a4378', dusk), '#12151f', rain)],
+      [1, mix(mix('#131a36', '#6a6a96', dusk), '#181b26', rain)],
+    ]);
+    g.fillRect(0, 0, w, h);
+    const out = clamp(night * 2 + 0.5, 0, 1) * (1 - rain);
+    for (const s of this.stars) {
+      g.fillStyle = `rgba(${s.warm ? '255,232,205' : '226,233,255'},${(0.5 + 0.5 * Math.sin(t * s.f + s.ph)) * out * (0.35 + 0.65 * (1 - s.y / wl))})`;
+      g.fillRect(s.x, s.y, s.s, s.s);
+    }
+    // the moon, climbing
+    const md = moonAt(night);
+    const M = this.spot(md.dir[0] * 1e5, md.dir[1] * 1e5, md.dir[2] * 1e5);
+    const mr = 0.0125 * (h / 2) * (frameOf('shore', w, h).fl / frameOf('shore', w, h).asp[1]);
+    const mk = 1 - 0.75 * rain;
+    const halo = g.createRadialGradient(M[0], M[1], mr * 0.6, M[0], M[1], mr * 9);
+    halo.addColorStop(0, `rgba(${md.low > 0.5 ? '255,226,190' : '214,226,255'},${0.34 * mk})`);
+    halo.addColorStop(1, 'rgba(200,215,255,0)');
+    g.fillStyle = halo;
+    g.fillRect(M[0] - mr * 9, M[1] - mr * 9, mr * 18, mr * 18);
+    g.fillStyle = mix('#f4f0e0', '#ffdcae', md.low);
+    g.globalAlpha = mk;
+    g.beginPath();
+    g.arc(M[0], M[1], mr, 0, TAU);
+    g.fill();
+    g.globalAlpha = 1;
+    // owls crossing by it
+    this.owls = this.owls.filter((o) => t - o.t0 < o.dur);
+    for (const o of this.owls) {
+      const p = (t - o.t0) / o.dur;
+      const x = M[0] + o.dir * (p - 0.5) * 0.5 * w;
+      const y = M[1] + o.y * h - Math.sin(p * Math.PI) * 0.01 * h;
+      const s = 0.006 * h;
+      const flap = Math.sin(t * 5.5) * 0.7;
+      g.strokeStyle = `rgba(4,6,12,${Math.sin(p * Math.PI)})`;
+      g.lineWidth = s * 0.45;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(x - s * 2, y - s * flap);
+      g.quadraticCurveTo(x - s, y - s * 0.6 * flap - s * 0.3, x, y);
+      g.quadraticCurveTo(x + s, y - s * 0.6 * flap - s * 0.3, x + s * 2, y - s * flap);
+      g.stroke();
+    }
+    // ---- the land and the castle: fading from what the last light shows to a shape against the sky
+    g.drawImage(this.dark, 0, 0);
+    const lightLeft = clamp(1 - night / 0.4, 0, 1) ** 1.5 * (1 - 0.6 * rain);
+    if (lightLeft > 0.01) {
+      g.globalAlpha = lightLeft * 0.85;
+      g.drawImage(this.dusk, 0, 0);
+      g.globalAlpha = 1;
+    }
+    // ---- the lake: the sky's colour, what stands over it mirrored, and the moon's road
+    g.fillStyle = vgrad(g, wl, h, [
+      [0, mix(mix('#0c1226', '#3b416c', dusk), '#12151f', rain)],
+      [1, mix(mix('#04060e', '#141a38', dusk), '#07090f', rain)],
+    ]);
+    g.fillRect(0, wl, w, h - wl);
+    g.save();
+    g.beginPath();
+    g.rect(0, wl, w, h - wl);
+    g.clip();
+    g.translate(0, 2 * wl);
+    g.scale(1, -1);
+    g.globalAlpha = 0.8;
+    g.drawImage(this.dark, 0, 0);
+    if (lightLeft > 0.01) {
+      g.globalAlpha = lightLeft * 0.5;
+      g.drawImage(this.dusk, 0, 0);
+    }
+    g.restore();
+    // the lit windows, their glow, and each one's streak down the water
+    for (const W of this.wins) {
+      const on = litAt(W.num, night);
+      if (on <= 0) continue;
+      const fl = on * (0.86 + 0.08 * Math.sin(t * (4 + 5 * W.hue) + W.ph) + 0.06 * Math.sin(t * 11 + W.ph * 3));
+      g.fillStyle = `rgba(255,${Math.round(170 + 50 * W.hue)},${Math.round(70 + 60 * W.hue)},${fl})`;
+      g.fillRect(W.x, W.y, W.w, W.h);
+      const gs = Math.max(W.w, W.h) * (3 + 4 * rain);
+      g.globalAlpha = 0.55 * fl;
+      g.drawImage(this.glow, W.x + W.w / 2 - gs, W.y + W.h / 2 - gs, gs * 2, gs * 2);
+      const ry = 2 * wl - W.y - W.h;
+      for (let k = 0; k < 5; k++) {
+        g.globalAlpha = 0.34 * fl * (1 - k / 6) * (0.6 + 0.4 * Math.sin(t * 1.3 + W.ph + k));
+        g.fillRect(W.x + Math.sin(t * 0.9 + W.ph + k * 1.7) * W.w * 0.7, ry + k * W.h * 0.55, W.w, Math.max(1, W.h * 0.35));
+      }
+      g.globalAlpha = 1;
+    }
+    {
+      const my = 2 * wl - M[1];
+      for (let k = 0; k < 46; k++) {
+        const p = k / 45;
+        const y = lerp(wl + 0.01 * h, Math.min(h, my + 0.05 * h), p ** 1.3);
+        const ww = mr * (0.5 + 3.2 * p) * (0.5 + 0.5 * Math.sin(t * 1.7 + k * 2.3));
+        g.fillStyle = `rgba(232,236,250,${(0.10 + 0.5 * p * p) * mk * (0.5 + 0.5 * Math.sin(t * 2.1 + k * 1.3))})`;
+        g.fillRect(M[0] - ww / 2 + Math.sin(t * 0.8 + k) * mr * 0.5, y, ww, Math.max(1, 0.0016 * h));
+      }
+    }
+    // ripples crossing it all, and mist lying along the far shore
+    for (let k = 0; k < 40; k++) {
+      const p = ((k * 0.61803 + t * 0.004) % 1) ** 1.6;
+      g.fillStyle = `rgba(6,9,20,${0.22 * (1 - p)})`;
+      g.fillRect(((k * 137.5 + Math.sin(t * 0.3 + k) * 14) % (w + 200)) - 100, wl + p * (h - wl), (0.1 + 0.5 * p) * w, Math.max(1, 0.0012 * h * (1 + 3 * p)));
+    }
+    g.fillStyle = vgrad(g, wl - 0.03 * h, wl + 0.02 * h, [
+      [0, 'rgba(150,160,200,0)'],
+      [0.62, `rgba(150,160,200,${lerp(0.16, 0.3, dusk) * (1 + rain)})`],
+      [1, 'rgba(150,160,200,0)'],
+    ]);
+    g.fillRect(0, wl - 0.03 * h, w, 0.05 * h);
+    // ---- the boat on its rope, riding the swell; then the shore, the jetty and the reeds
+    {
+      const B = this.boat;
+      const bob = Math.sin(t * 0.83) * 0.0015 * h;
+      const len = ((1.35 * frameOf('shore', w, h).fl * w) / B.at[2] / frameOf('shore', w, h).asp[0]) * 0.5;
+      g.strokeStyle = '#090a0f';
+      g.lineWidth = Math.max(1, 0.001 * h);
+      g.beginPath();
+      g.moveTo(B.post[0], B.post[1]);
+      g.lineTo(B.bow[0], B.bow[1] + bob);
+      g.stroke();
+      g.fillStyle = '#080a10';
+      g.beginPath();
+      g.ellipse(B.at[0], B.at[1] + bob, len, len * 0.11, -0.03 + Math.sin(t * 0.61) * 0.012, 0, TAU);
+      g.fill();
+    }
+    g.drawImage(this.fg, 0, 0);
+    const wind = clamp((this.engine.scene?.layers?.get('wind')?.level ?? 0.4) / 0.4, 0, 1.5);
+    g.strokeStyle = '#06080c';
+    g.fillStyle = '#06080c';
+    g.lineCap = 'round';
+    for (const R of this.reeds) {
+      const sway = (R.lean + (0.06 + 0.1 * wind) * Math.sin(t * 1.1 + R.ph)) * R.h;
+      g.lineWidth = Math.max(1, 0.0014 * h);
+      g.beginPath();
+      g.moveTo(R.x, h);
+      g.quadraticCurveTo(R.x + sway * 0.3, h - R.h * 0.6, R.x + sway, h - R.h);
+      g.stroke();
+      if (R.head) {
+        g.beginPath();
+        g.ellipse(R.x + sway * 0.93, h - R.h * 0.95, 0.0016 * h, 0.008 * h, sway / R.h, 0, TAU);
+        g.fill();
+      }
+    }
+    // ---- rain, when it's up
+    if (rain > 0.02) {
+      g.strokeStyle = `rgba(190,200,225,${0.10 * rain})`;
+      g.lineWidth = Math.max(1, this.dpr);
+      g.beginPath();
+      for (let k = 0; k < 90 * rain; k++) {
+        const x = Math.random() * w;
+        const y = Math.random() * h;
+        g.moveTo(x, y);
+        g.lineTo(x - 0.004 * h, y + 0.03 * h);
+      }
+      g.stroke();
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The blank canvas: black, with a slow breathing ring so you know it's alive.
 class Blank extends Painting {
   frame() {
@@ -13434,10 +13792,10 @@ class Blank extends Painting {
   }
 }
 
-const PAINTINGS = { storm: Storm, waterfall: Waterfall, garden: Garden, butterfly: Butterfly, glades: Glades, pond: Pond, mansion: Mansion, snow: Snow, halloween: Halloween, christmas: Christmas, lake: LakeRoom, kitchens: Sett, den: Den, eyrie: Eyrie, study: Study, afloat: SunnySea, 'afloat-storm': StormySea, mixer: Blank };
+const PAINTINGS = { storm: Storm, waterfall: Waterfall, garden: Garden, butterfly: Butterfly, glades: Glades, pond: Pond, mansion: Mansion, snow: Snow, halloween: Halloween, christmas: Christmas, lake: LakeRoom, kitchens: Sett, den: Den, eyrie: Eyrie, study: Study, afloat: SunnySea, 'afloat-storm': StormySea, grounds: Grounds, mixer: Blank };
 
 export function createPainting(id, canvas, engine) {
-  const World3D = { storm: Storm3D, waterfall: Waterfall3D }[id];
+  const World3D = { storm: Storm3D, waterfall: Waterfall3D, grounds: Grounds3D }[id];
   if (World3D) {
     const world = World3D.create(canvas, engine, () => new PAINTINGS[id](canvas, engine));
     if (world) return world;

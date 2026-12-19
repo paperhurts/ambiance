@@ -5,19 +5,26 @@
 //   node tools/check.mjs render <scene> <seconds> <out.wav> [overrides: id=0.5,...,@driver=0.8,only=a+b]
 //                                                   render a scene's mix offline to a WAV file
 //                                                   (layer levels, or a driver held at a value)
+//   node tools/check.mjs stills <scene> [outdir] [phone|wide] ['{"night":0.5,"at":"hut"}']
+//                                                   a scene drawn in 3D, held still at a few chosen
+//                                                   moments, and a picture of each (or of the one
+//                                                   moment given). GPU=1 in the environment asks the
+//                                                   browser for the real graphics chip (on Windows);
+//                                                   GL=off asks the app for the painting instead.
 import http from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const { chromium } = await import('playwright').catch(() => import('/opt/node-tools/node_modules/playwright/index.mjs'));
-const ROOT = new URL('../site/', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../site/', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.webmanifest': 'application/manifest+json' };
 
 function serve() {
   return new Promise((resolve) => {
     const server = http.createServer(async (req, res) => {
-      let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^\/+/, '');
-      if (!path || path.endsWith('/')) path += 'index.html';
+      let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^[/\\]+/, '');
+      if (!path || /[/\\]$/.test(path)) path += 'index.html';
       try {
         const body = await readFile(join(ROOT, path));
         res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream' });
@@ -33,7 +40,23 @@ function serve() {
 
 const server = await serve();
 const base = `http://127.0.0.1:${server.address().port}/`;
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const gpu = process.env.GPU ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] : [];
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', ...gpu] });
+// the moments a scene is held at for its stills: a name, what to hold still (the scene's own `tune`),
+// and, where a scene can be looked at from more than one place, which
+const STILLS = {
+  grounds: [
+    ['dusk', { night: 0 }, 'shore'],
+    ['evening', { night: 0.3 }, 'shore'],
+    ['deep-night', { night: 1 }, 'shore'],
+    ['rain', { night: 0.5, rain: 1 }, 'shore'],
+    ['things', { night: 0.2, rain: 0, demo: true }, 'shore'],
+    ['hut-dusk', { night: 0.05 }, 'hut'],
+    ['hut-night', { night: 0.75 }, 'hut'],
+    ['viaduct-dusk', { night: 0.05 }, 'viaduct'],
+    ['viaduct-night', { night: 0.75 }, 'viaduct'],
+  ],
+};
 const [mode, ...args] = process.argv.slice(2);
 let failed = false;
 
@@ -114,6 +137,48 @@ try {
       failed = true;
       console.error('offline problems:', bad, errors);
     } else console.log('offline OK');
+  } else if (mode === 'stills') {
+    const [sceneId, out = 'shots', shape = 'phone', one = ''] = args;
+    await mkdir(out, { recursive: true });
+    const shapes = { phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }, wide: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 }, desk: { viewport: { width: 2560, height: 1440 }, deviceScaleFactor: 1 } };
+    const ctx = await browser.newContext({ ...shapes[shape], colorScheme: 'dark' });
+    const page = await ctx.newPage();
+    const errors = [];
+    // (a software renderer grumbles about its own speed as warnings: those aren't the app's)
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(`${base}?gl=${process.env.GL || 'soft'}#/${sceneId}`);
+    await page.waitForFunction(() => window.ambiance?.painting, null, { timeout: 30000 });
+    const began = Date.now();
+    // the place is surveyed first (or the scene gives up and paints): wait for one or the other
+    await page.waitForFunction(() => window.ambiance.painting.live || window.ambiance.painting.fallback || !window.ambiance.painting.gl, null, { timeout: 600000 });
+    const info = await page.evaluate(() => {
+      const p = window.ambiance.painting;
+      const e = p.gl?.getExtension('WEBGL_debug_renderer_info');
+      return { painted: !p.gl || !!p.fallback, size: p.size, surveyMs: Math.round(p.took || 0), chip: e ? p.gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '' };
+    });
+    console.log(JSON.stringify({ ...info, readyMs: Date.now() - began }));
+    await page.evaluate(() => document.querySelector('#player').classList.add('idle'));
+    const [oneTune, oneView] = one ? [JSON.parse(one), JSON.parse(one).at] : [];
+    for (const [name, tune, view] of one ? [['still', oneTune, oneView]] : STILLS[sceneId] || [['still', {}]]) {
+      if (view) {
+        // go and look from there: the place is surveyed from it, then dissolved to
+        await page.evaluate((id) => window.ambiance.painting.setView?.(id), view);
+        await page.waitForFunction((id) => ((p) => p.fallback || !p.gl || (p.cur?.id === id && !p.next))(window.ambiance.painting), view, { timeout: 600000 });
+      }
+      await page.evaluate((t) => {
+        const p = window.ambiance.painting.fallback || window.ambiance.painting;
+        Object.assign(p.tune, t);
+        if (t.demo) p.demo?.(); // (bring on everything that comes and goes, to see it)
+      }, tune);
+      await page.waitForTimeout(tune.demo ? 500 : 900);
+      await page.screenshot({ path: `${out}/${sceneId}-${shape}-${name}.png` });
+      console.log('wrote', `${out}/${sceneId}-${shape}-${name}.png`);
+    }
+    if (errors.length) {
+      failed = true;
+      console.error('console:\n' + errors.join('\n'));
+    }
   } else if (mode === 'render') {
     const [sceneId, seconds = '60', outFile = `${sceneId}.wav`, overrides = ''] = args;
     const page = await browser.newPage();
@@ -204,6 +269,7 @@ try {
     const counts = {};
     for (const e of result.events) counts[`${e.layer}:${e.type}`] = (counts[`${e.layer}:${e.type}`] || 0) + 1;
     console.log(JSON.stringify({ scene: sceneId, peak_dbfs: +(20 * Math.log10(result.peak || 1e-9)).toFixed(1), rms_dbfs: +(20 * Math.log10(result.rms || 1e-9)).toFixed(1), layers: result.states, events: counts }));
+    console.log('events: ' + result.events.map((e) => `${e.layer}@${e.at}`).join(' '));
     console.log('wrote', outFile);
   } else {
     console.log('usage: node tools/check.mjs ui [outdir] | render <scene> <seconds> <out.wav> [id=level,...]');

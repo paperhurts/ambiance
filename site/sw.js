@@ -16,6 +16,7 @@ const SHELL_FILES = [
   'js/world.js',
   'js/storm3d.js',
   'js/waterfall3d.js',
+  'js/grounds3d.js',
   'js/art.js',
   'js/store.js',
   'fonts/fraunces.woff2',
