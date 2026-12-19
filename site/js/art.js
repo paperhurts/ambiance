@@ -63,6 +63,8 @@ export const icons = {
   feather: svg('<path d="M4 21l7-7M20 3C12 4 7 9 7 15l2 2c6 0 11-5 11-14zM9.5 14.5l5-1M11 11.5l5-1.5M13 8.5l4-1" />'),
   phoenix: svg('<path d="M3 13c3 0 5-1 7-4 1.5-2.5 4-4 6.5-3L21 5l-2.5 2c.5 4-2.5 9-9 9M9.5 16c-1 2-1 4 0 6M12 15.5c0 2 .5 4 2 5.5M7 15.5c-1.5 1.5-2.5 3-2.5 5M14 4.5l1-2.5M16.5 5l1.5-2" />'),
   dolphin: svg('<path d="M2.5 15.5c3-4.5 7.5-6.5 12-5.5 2.2.5 4 1.6 5.5 3.2l1.5-.4-.6 1.8c-.8 1.4-2.6 1.6-4 1.2-2.6-.7-5.2-.7-7.8.2L6 18l-.5-2.6c-1 .1-2 .1-3 .1zM10.5 10.4L9 6.5l4 3.5M14.5 13.5l1 3" />'),
+  reeds: svg('<path d="M6 21c0-6 .8-11 2-15M12 21V6M18 21c0-6-.8-11-2-15M8 6c0-1.6.4-2.6 1-3.6M16 6c0-1.6-.4-2.6-1-3.6M12 6c0-1.4.6-2.6 1.4-3.4M3 21h18" />'),
+  fox: svg('<path d="M4 4l4.5 4.5h7L20 4v7.5c0 4.7-3.6 8.5-8 8.5s-8-3.8-8-8.5zM9.4 12.6h.01M14.6 12.6h.01M10.6 16.6l1.4 1.2 1.4-1.2" />'),
 };
 
 // ---- scene cards (160 × 120) ----
@@ -807,6 +809,28 @@ export const thumbs = {
     <g fill="url(#tpd-fly)">${[[36, 76], [78, 66], [140, 70], [110, 98], [52, 84], [148, 104], [24, 96]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2"/>`).join('')}</g>
     <g stroke="#0e1a12" stroke-width="1.2"><path d="M140 120l2-20M146 120l-1-16M152 120l3-22M4 120l-1-14"/></g>
   </svg>`,
+  // Across the lake: the castle on its crag with its windows lit, the moon and its road on the water
+  grounds: (() => {
+    const towers = [[60, 8, 44, 34], [69, 6, 40, 31], [78, 7, 47, 38], [89, 9, 37, 25], [99, 6, 42, 33], [108, 8, 48, 39], [118, 7, 51, 43]];
+    const body = `<path d="M50 74L54 58H126L134 74Z" fill="#0a0e1e"/><rect x="62" y="50" width="58" height="9" fill="#111730"/>` +
+      towers.map(([x, w, top, tip]) => `<rect x="${x - w / 2}" y="${top}" width="${w}" height="${60 - top}" fill="#111730"/><path d="M${x - w / 2 - 1} ${top}L${x} ${tip}L${x + w / 2 + 1} ${top}Z" fill="#0b1026"/>`).join('');
+    const lights = [[61, 50], [59, 54], [69, 46], [70, 52], [77, 51], [79, 55], [88, 42], [90, 47], [88, 52], [91, 55], [99, 48], [98, 54], [107, 52], [109, 56], [117, 55], [119, 58], [82, 55], [86, 55], [94, 56], [103, 56], [112, 56]];
+    return `<svg viewBox="0 0 160 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs><linearGradient id="gr-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#060a1c"/><stop offset=".62" stop-color="#27305e"/><stop offset=".62" stop-color="#151b3a"/><stop offset="1" stop-color="#04060f"/></linearGradient><radialGradient id="gr-moon"><stop offset="0" stop-color="#dfe6ff" stop-opacity=".5"/><stop offset="1" stop-color="#dfe6ff" stop-opacity="0"/></radialGradient></defs>
+    <rect width="160" height="120" fill="url(#gr-sky)"/>
+    ${[[12, 9], [31, 14], [58, 6], [74, 17], [96, 9], [121, 13], [143, 7], [151, 24], [8, 30], [134, 31], [106, 22], [46, 24]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i % 3 ? 0.5 : 0.8}" fill="#e6ebff" opacity="${0.5 + (i % 4) * 0.12}"/>`).join('')}
+    <circle cx="33" cy="36" r="17" fill="url(#gr-moon)"/><circle cx="33" cy="36" r="5" fill="#f3efdd"/>
+    <path d="M0 74V68Q22 62 50 66V74Z" fill="#1a2148"/><path d="M0 74V62H40V74Z" fill="#0d1226"/>${[4, 13, 22, 31].map((x) => `<path d="M${x} 74V68a3.2 3.2 0 0 1 6.4 0V74Z" fill="#1a2148"/>`).join('')}
+    <path d="M126 74Q140 54 160 50V74Z" fill="#070a14"/>
+    ${body}${lights.map(([x, y]) => `<rect x="${x - 0.6}" y="${y}" width="1.2" height="1.9" fill="#ffc266"/>`).join('')}
+    <g transform="matrix(1 0 0 -1 0 148)" opacity=".55">${body}</g>
+    ${lights.map(([x, y], i) => `<rect x="${x - 0.6}" y="${148 - y - 1.9 + (i % 3)}" width="1.2" height="${3.5 + (i % 4)}" fill="#ffc266" opacity=".45"/>`).join('')}
+    ${[78, 83, 89, 96, 104, 112].map((y, i) => `<rect x="${33 - 3 - i}" y="${y}" width="${6 + 2 * i}" height="1.1" fill="#e9edfb" opacity="${0.35 + 0.08 * i}"/>`).join('')}
+    <rect x="0" y="72.6" width="160" height="2.8" fill="#aab4dc" opacity=".16"/>
+    <path d="M122 120L132 96H146L160 112V120Z" fill="#07080c"/><rect x="129.5" y="90" width="2.6" height="12" fill="#07080c"/><rect x="145" y="90" width="2.6" height="10" fill="#07080c"/>
+    <path d="M8 120Q9 104 11 98M14 120Q14 106 12 100M20 120Q21 108 24 103M27 120Q27 110 26 105" fill="none" stroke="#05070c" stroke-width="1"/>
+  </svg>`;
+  })(),
   mixer: `<svg viewBox="0 0 160 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <rect width="160" height="120" fill="#000"/>
     <g fill="none" stroke="#CFE8EC"><ellipse cx="80" cy="54" rx="22" ry="11" stroke-opacity=".22"/><ellipse cx="80" cy="54" rx="40" ry="20" stroke-opacity=".14"/><ellipse cx="80" cy="54" rx="60" ry="30" stroke-opacity=".08"/></g>

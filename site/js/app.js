@@ -22,6 +22,10 @@ let credits = [];
 let shown = null; // the scene open in the player
 let painting = null;
 let busy = false;
+// ?wallpaper=<scene> in the address: that scene's picture alone, filling the screen, to leave up all
+// day. No interface and no pointer; silent until it's clicked (and silent again at the next click);
+// the screen is kept awake. Add &fps=15 to draw it less often.
+const wallpaper = new URLSearchParams(location.search).get('wallpaper');
 
 // ---------------------------------------------------------------- boot
 async function boot() {
@@ -43,6 +47,11 @@ async function boot() {
   wirePlayer();
   wireEngine();
   window.addEventListener('hashchange', route);
+  if (wallpaper && byId[wallpaper]) {
+    document.body.classList.add('wallpaper');
+    if (location.hash !== '#/' + wallpaper) history.replaceState(null, '', '#/' + wallpaper);
+    keepAwake();
+  }
   route();
   registerServiceWorker();
   setupInstall();
@@ -313,7 +322,7 @@ function skip(dir) {
 
 let wakeLock = null;
 async function keepAwake() {
-  const want = store.get('awake', false) && engine.scene && !engine.paused && !document.hidden;
+  const want = (wallpaper || (store.get('awake', false) && engine.scene && !engine.paused)) && !document.hidden;
   try {
     if (want && !wakeLock && navigator.wakeLock) {
       wakeLock = await navigator.wakeLock.request('screen');
@@ -338,7 +347,7 @@ function wirePlayer() {
   $('#timer-btn').addEventListener('click', () => toggleSheet('timer-sheet'));
   $('#dim').addEventListener('click', () => setDim(true));
   $('#veil').addEventListener('click', () => setDim(false));
-  $('#stage').addEventListener('click', closeSheets); // tap the picture to put the sheet away
+  $('#stage').addEventListener('click', () => (document.body.classList.contains('wallpaper') ? togglePlay() : closeSheets())); // tap the picture to put the sheet away
   $$('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
   $('#mix-reset').addEventListener('click', () => {
     if (!shown) return;
@@ -404,6 +413,7 @@ function wirePlayer() {
 let idleTimer;
 let sleepyTimer;
 function poke() {
+  if (document.body.classList.contains('wallpaper')) return; // nothing to tuck away, and it never dims itself
   const p = $('#player');
   p.classList.remove('idle');
   clearTimeout(idleTimer);
@@ -464,6 +474,7 @@ function renderMix(def) {
     ? 'Tap a sound to bring it in, slide to set how near it is. Save mixes you like.'
     : def.note || 'Everything here is a real recording. Slide to taste; it’s remembered.';
   $('#mix-save').hidden = !isMixer;
+  renderViews(def);
   let group = null;
   let html = '';
   for (const l of def.layers) {
@@ -497,6 +508,25 @@ function renderMix(def) {
     const prev = store.get(`prev:${def.id}:${id}`, layer.level || 0.5);
     if (levels[id] > 0) store.set(`prev:${def.id}:${id}`, levels[id]);
     setLayer(def, id, levels[id] > 0 ? 0 : prev || 0.5);
+  };
+}
+
+// Where a scene can be looked at from more than one place, the mix sheet offers them: Wander (it
+// changes by itself every ten minutes or so, by a slow dissolve) or one place to stay at. Only where
+// the place itself is being drawn: a painting has the one view.
+function renderViews(def) {
+  const box = $('#views');
+  const can = !!def.views && typeof painting?.setView === 'function' && !painting.fallback;
+  box.hidden = !can;
+  if (!can) return;
+  $('#view-chips').innerHTML = [{ id: 'auto', label: 'Wander' }, ...def.views]
+    .map((v) => `<button class="chip" data-view="${v.id}" aria-pressed="${v.id === painting.mode}">${esc(v.label)}</button>`)
+    .join('');
+  $('#view-chips').onclick = (e) => {
+    const b = e.target.closest('[data-view]');
+    if (!b) return;
+    painting?.setView?.(b.dataset.view);
+    $$('#view-chips .chip').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
   };
 }
 

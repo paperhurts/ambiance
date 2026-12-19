@@ -23,6 +23,7 @@ None of them loops audibly: long recordings crossfade between random points, and
 | **Behind the Portrait** | A common room at the top of a tower, in scarlet and gold, also made to read or sleep in. A great stone fireplace roaring away, scarlet hangings, a squashy armchair, and tall windows onto the grounds at night: stars that twinkle, the moon on the lake, the dark forest and a lit window in a hut at its edge (and a shooting star now and then). The same three cats asleep on the hearthrug, a mug of cocoa steaming, a book (a page turns when you hear one), and, on a wide screen, a game of chess whose pieces move by themselves. Wind round the tower, owls in the grounds, the clock tower now and then; rain on the windows if you turn it up. |
 | **Beyond the Riddle** | An airy round common room in blue and bronze, under a dome painted with gold stars that catch the light now and then. Tall windows onto moonlit mountains, blue silk at them stirring in the night air, bookcases between them and a telescope at one on a wide screen. A fire with a star chart over it, the cats asleep on the rug, books piled on the table and an hourglass running down. Night air at the windows, wind off the mountains, pages and a quill, owls and the clock tower. |
 | **Up the Moving Stair** | The headmaster's study: a round room at the top of a moving stair, its walls hung to the ceiling with portraits of old headmasters and headmistresses, all dozing (when one snores you can see which, and a z or two floats up). Silver instruments tick, whirr and puff on spindly tables, a tattered old hat sits on the mantelpiece, and on a golden perch by the claw-footed desk sits the phoenix, scarlet and gold, its long tail stirring; it shakes out its feathers now and then, and when it sings it lifts its head and glows (its song is a hermit thrush's). The cats are asleep by the fire. |
+| **Across the Lake** | The same castle from the far shore of its lake, at night, made to wind down to: steady, slow, nothing sudden. Like the storm and the waterfall it is a place rather than a painting (see below): the castle on its crag, a many-arched viaduct coming to it across the water, lawns and the forest with a hut at its edge, hills and mountains behind; at your feet pebbles, reeds, a jetty and a rowing boat on its rope, and mist lying on the lake. The night goes on over three quarters of an hour. Every window has a number of its own: the great hall goes dark first, then the tower rooms one by one, while the moon climbs, the last light drains off the stone, the stars come out and the Milky Way with them, until one window is left lit high in the keep. Each lamp is drawn down the water in a wobbling streak, and the moon lays a road across it. Owls cross by the moon when you hear one, bats are out round the towers early on, a thread of smoke goes up from the hut, there is a shooting star now and then, once in a long while someone flying over the towers, and every few minutes a long slow V far out on the lake from something that never shows itself. Water on the stones (Lac du Bourget), wind over the moor, reeds, the jetty creaking and the boat knocking, the clock tower across the water, voices from the castle that fade as the night goes on, tawny owls that come in as it does, a black-throated diver far off, and, off to begin with, rain on the lake (turn it up and it falls in the picture too: rings on the water, cloud over the moon), a fox in the forest and music from an open window. Three places to look from (the shore, the knoll above the hut, out on the viaduct), changing by a slow dissolve every ten minutes or so, or as you choose in the Mix sheet. With a sleep timer shorter than the night, the night hurries so the last lights go out as the sound fades. |
 | **Sunny Day** (the floating bed) | A four-poster bed with a thatched tiki roof, adrift on a warm sea, with three cats and a dog aboard, all awake and watching: each turns its head to follow whatever is going on, in its own time. Dolphins leap and roll, often just after you hear them whistling and clicking under the water, laughing gulls and terns go over while they call, sea turtles paddle by and come up for air, and pelicans glide past low now and then. The sea sparkles under the sun, clouds drift, the curtains and the thatch stir in the breeze. The open sea, water lapping at the bed, the bed creaking, a purr. |
 | **Stormy Day** (the floating bed) | The same bed in a storm: rain drumming on the thatch, the sea heaving (the bed rocks more), thunder out at sea that comes after its lightning, rain slanting across, and a lantern lit and swinging under the roof. The cats and the dog are snug aboard and still watching. |
 | **Blank Canvas** | A black screen and every sound in the app, plus white/pink/brown noise. Save your own mixes. |
@@ -57,13 +58,14 @@ site/                 the app (no build step, plain ES modules)
   js/world.js         what the scenes drawn in three dimensions share (WebGL)
   js/storm3d.js       Storm at Sea, in three dimensions
   js/waterfall3d.js   Forest Waterfall, in three dimensions
+  js/grounds3d.js     Across the Lake, in three dimensions
   js/app.js           interface: home, player, mix sheet, timer, offline, install
   sw.js               service worker (offline)
   audio/              encoded sounds + manifest.json (generated)
 tools/
   sources/*.json      every recording used: where it came from, its licence, which part of it we use
   build_audio.py      downloads the originals, cuts, cleans, loudness-matches and encodes them
-  check.mjs           headless-browser smoke test, and offline renders of a scene to WAV
+  check.mjs           headless-browser smoke test, offline renders of a scene to WAV, and stills of a 3D scene
   serve.mjs           serves the app on this machine, to look at it: node tools/serve.mjs
   make_icons.py       app icons from the painting in originals/app-icon-source.png
 ```
@@ -84,9 +86,9 @@ tools/
 
 ### The scenes in three dimensions
 
-Two scenes have no drawing in them. For every pixel a ray is sent out from where you stand and followed until
-it meets something; what it finds there is lit and coloured. Each is one fragment shader, with no models and
-no textures but a 256 × 256 table of random numbers. `js/world.js` holds what the two share.
+Three scenes have no drawing in them. For every pixel a ray is sent out from where you stand and followed until
+it meets something; what it finds there is lit and coloured. Each is made of fragment shaders, with no models and
+no textures but a 256 × 256 table of random numbers. `js/world.js` holds what the three share.
 
 **Storm at Sea** (`js/storm3d.js`) is worked out afresh every frame, because all of it moves.
 
@@ -117,9 +119,36 @@ nothing moves, so the place is worked out once and the moving parts are added to
 - **The painting stands in.** The first time a browser meets the scene, building the shader for it can take a
   few seconds; if it does, the painting is shown meanwhile and fades into the place when it's ready.
 
-**The paintings are still there.** Where WebGL is missing (the waterfall needs WebGL 2), or a device can't
-keep up, a scene falls back to the painting it used to be. Adding `?gl=off` to the address asks for the
-paintings.
+**Across the Lake** (`js/grounds3d.js`) is built like the waterfall, surveyed once and then looked at, with these
+differences:
+
+- **The survey keeps what light is made from, not the light.** The waterfall's sun stays put, so its survey
+  could keep every pixel already lit. Here the moon climbs for three quarters of an hour and the twilight drains
+  away, so what's kept for each pixel is its own colour, which way it faces, how open it is to the sky and how
+  far off it is, and the picture is lit afresh each frame.
+- **Every window has a number**, kept in the survey. The number decides when that window goes out and how its
+  lamp flickers, so the lights can go out one by one without anything being surveyed again. Their glow is a
+  quarter-size picture of the lights alone, blurred by the graphics chip's own mip-maps and laid back over
+  (wider in rain).
+- **A pixel of the lake keeps what the water mirrors there**, found by a second ray sent up off the water;
+  the surface itself (swell, ripples, rings of rain, the wake) is put in each frame. Ripples only change which
+  neighbouring pixel's mirror is read, and that is what smears each lamp down the water.
+- **The castle is all edges**, where the waterfall is all leaves, so rays that pass near something built are
+  sent four to a pixel and averaged.
+- **Three places to look from**, each with a survey of its own, made a strip at a time behind the picture
+  that's showing. The dissolve between two is the same pass drawn twice and blended; never more than two
+  surveys are held at once.
+- **The survey is the screen's full size; the picture needn't be.** A pacer of the storm's kind steers how
+  large a picture is drawn each frame, so a phone keeps to 30 frames a second without the place being surveyed
+  again.
+
+**The paintings are still there.** Where WebGL is missing (the waterfall and the lake need WebGL 2), or a
+device can't keep up, a scene falls back to a painting of the same place. Adding `?gl=off` to the address asks
+for the paintings.
+
+**As a wallpaper.** `?wallpaper=grounds` (or any scene's id) shows that scene's picture alone, filling the
+screen: no interface, no pointer, silent until it's clicked, the screen kept awake. Add `&fps=15` to draw it
+less often when it's left up all day.
 
 ### Swapping or adding a sound
 
@@ -129,7 +158,7 @@ paintings.
 2. `python3 tools/build_audio.py` (needs `ffmpeg` and `numpy`).
 3. Commit `tools/sources/*.json` and `site/audio/`.
 
-Check everything still runs: `node tools/check.mjs ui shots/` (Playwright + Chromium).
+Check everything still runs: `node tools/check.mjs ui shots/` (Playwright + Chromium). `node tools/check.mjs stills grounds shots/` holds a 3D scene at chosen moments and saves a picture of each.
 
 ## Credits
 
@@ -140,4 +169,5 @@ Licence). Palette borrowed from *Beyond the Buoys*.
 
 Most of the Florida birds and frogs, and all the eastern woodland birds, come from [xeno-canto](https://xeno-canto.org) under CC BY-NC-SA (and a
 few frogs from [iNaturalist](https://www.inaturalist.org) under CC BY-NC), which allow non-commercial use only.
+So does the rain on the lake in Across the Lake (radio aporee, CC BY-NC-SA).
 That's fine for a free app; if Ambiance were ever sold or carried ads, those recordings would need replacing.

@@ -518,6 +518,52 @@ export function buildScenes(pools) {
     ],
   };
 
+  // Across the lake: the same castle from the far shore, at night, made for winding down like the
+  // rooms inside it. You stand by a jetty on the pebbles: the castle and its bell are ahead across
+  // the water, the hut and then the forest to the right of them, the reeds low at your left. The night goes
+  // on by itself: over three quarters of an hour the voices from the castle fade and the owls come
+  // in, and the picture puts the windows out one by one on the same clock.
+  const lakeShore = files('grounds/shore').length ? files('grounds/shore') : files('pond/water');
+  const lakeRain = files('grounds/rain');
+  const jettyPool = items('grounds/jetty', 'grounds/boat').length ? items('grounds/jetty', 'grounds/boat') : items('sea/creak');
+  // only the dinner (the other "feast" is a cathedral filling up), and only music to fall asleep to
+  // (not the Toccata, and not the Mountain King creeping up)
+  const dinner = files('castle/feast').filter((f) => /feast-1\./.test(f));
+  const quietMusic = items('castle/halloween-music', 'castle/christmas-music').filter((i) => !/halloween-music-[12]\./.test(i.file));
+  const across = (az, el, dist, air) => ({ az, el, dist, near: 40, air }); // a long way off, over water
+  const grounds = {
+    id: 'grounds',
+    name: 'Across the Lake',
+    kicker: 'The grounds',
+    what: 'The castle across the lake at night: towers lit window by window, the moon on the water, owls going over, and the lights going out one by one as the night goes on.',
+    note: 'The night goes on by itself: over three quarters of an hour the windows go out, the voices from the castle fade and the owls come in. Each slider sets how loud that part is while it’s here.',
+    requires: ['castle/tawny-owl'],
+    gain: 2.8,
+    reverb: { type: 'open', level: 0.3 },
+    drivers: { night: { ramp: 2700, sleep: true }, wind: { range: [0.2, 0.75], every: [60, 180], tau: 30 } },
+    // where the picture can be looked at from (the sound stays on the shore)
+    views: [
+      { id: 'shore', label: 'The shore' },
+      { id: 'hut', label: 'By the hut' },
+      { id: 'viaduct', label: 'The viaduct' },
+    ],
+    layers: [
+      { id: 'shore', type: 'bed', label: 'Water on the stones', icon: 'water', files: lakeShore, level: 0.6, gain: 1.0 },
+      { id: 'wind', type: 'bed', label: 'Wind over the moor', icon: 'wind', files: files('snow/wind', 'mansion/wind'), level: 0.4, gain: 1.0, drive: { by: 'wind', gain: [0.5, 1] }, wander: [0.5, 1], wanderEvery: [8, 24], wanderTau: [4, 10] },
+      { id: 'reeds', type: 'bed', label: 'Reeds stirring', icon: 'reeds', files: files('grounds/reeds'), level: 0.35, gain: 1.9, drive: { by: 'wind', gain: [0.45, 1] }, wander: [0.5, 1], wanderEvery: [6, 18], wanderTau: [3, 8], space: { az: -55, el: -12, dist: 4 } },
+      { id: 'jetty', type: 'shots', label: 'The jetty and the boat', icon: 'creak', pool: jettyPool, every: [25, 90], first: [10, 40], level: 0.3, gain: 1.35, reverb: 0.1, space: { az: [4, 28], el: [-12, -4], dist: [5, 16] } },
+      { id: 'toll', type: 'shots', label: 'The clock tower', icon: 'bell', pool: items('castle/toll'), burst: [3, 12], burstGap: [2.5, 2.9], every: [600, 1500], first: [90, 300], level: 0.3, gain: 1.75, reverb: 0.06, space: across([4, 12], [6, 10], [300, 600], 300) },
+      { id: 'voices', type: 'bed', label: 'Voices from the castle', icon: 'castle', files: dinner, level: 0.25, gain: 1.5, muffle: 800, drive: { by: 'night', gain: [1, 0], range: [0.05, 0.65] }, wanderEvery: [5, 12], space: { az: 6, el: 6, dist: 450 } },
+      { id: 'music', type: 'shots', label: 'Music from an open window', icon: 'piano', pool: quietMusic, stream: true, keep: 1, every: [600, 1500], first: [120, 480], level: 0, gain: 0.4, reverb: 0.05, muffle: 1800, space: across([0, 14], [5, 12], [300, 500], 2000) },
+      { id: 'hut', type: 'bed', label: 'The hut’s fire', icon: 'fire', files: files('mansion/fire'), level: 0.1, gain: 2.0, muffle: 2200, space: { az: 16, el: 0, dist: 440 } },
+      { id: 'rain', type: 'bed', label: 'Rain on the lake', icon: 'rain', files: lakeRain.length ? lakeRain : files('storm/rain'), level: 0, gain: 0.9, muffle: lakeRain.length ? undefined : 5000 },
+      // last, so the mix sheet's heading for them comes last too
+      { id: 'owls', type: 'shots', label: 'Owls in the grounds', icon: 'owl', group: 'Calling in the night', pool: items('castle/tawny-owl'), every: [50, 180], level: 0.4, gain: 3.2, reverb: 0.08, space: { az: [-70, 70], el: [0, 25], dist: [80, 220], near: 10, air: 160 }, drive: { by: 'night', rate: [0.6, 1.5] } },
+      { id: 'diver', type: 'shots', label: 'A diver on the loch', icon: 'bird', group: 'Calling in the night', pool: items('grounds/diver'), every: [300, 900], first: [120, 400], level: 0.15, gain: 2.1, reverb: 0.06, space: across([-60, -20], [0, 2], [300, 600], 400) },
+      { id: 'fox', type: 'shots', label: 'A fox in the forest', icon: 'fox', group: 'Calling in the night', pool: items('grounds/fox'), every: [600, 1800], first: [200, 700], level: 0, gain: 1.0, reverb: 0.06, space: across([25, 80], [0, 4], [200, 400], 300) },
+    ],
+  };
+
   // The floating bed: a four-poster with a thatched roof adrift on a warm sea, the cats and the dog
   // aboard watching dolphins, seabirds and turtles, on a sunny day or a stormy one
   const seaLife = (stormy) => [
@@ -601,11 +647,15 @@ export function buildScenes(pools) {
       { ...pick(afloat, 'swell'), id: 'open-sea', label: 'The open sea', group: 'Water' },
       { ...pick(afloat, 'lapping'), id: 'lapping', label: 'Water lapping at a boat' },
       { ...pick(afloatStorm, 'thatch'), id: 'thatch', label: 'Rain on a thatched roof', drive: null },
+      ...(files('grounds/shore').length ? [{ ...pick(grounds, 'shore'), id: 'lake-shore', label: 'A lake lapping on stones' }] : []),
+      ...(lakeRain.length ? [{ ...pick(grounds, 'rain'), id: 'lake-rain', label: 'Rain on a lake' }] : []),
       { ...pick(butterfly, 'morning'), id: 'fl-morning', group: 'Outdoors' },
       { ...pick(butterfly, 'palms'), id: 'palms' },
       { ...pick(butterfly, 'cicadas'), id: 'cicadas' },
       { ...pick(butterfly, 'bees'), id: 'bees' },
       { ...pick(butterfly, 'chimes'), id: 'chimes', pan: 0 },
+      { ...pick(grounds, 'reeds'), id: 'reeds', label: 'Wind in the reeds', space: null },
+      ...(items('grounds/jetty', 'grounds/boat').length ? [{ ...pick(grounds, 'jetty'), id: 'jetty', label: 'A jetty and a moored boat' }] : []),
       { ...pick(garden, 'chorus'), id: 'chorus', label: 'English dawn chorus' },
       { ...pick(waterfall, 'forest'), id: 'forest' },
       { ...pick(mansion, 'outside'), id: 'night', label: 'Owls & wolves', muffle: null },
@@ -623,6 +673,8 @@ export function buildScenes(pools) {
       ...birdsFrom(glades, 'gl-', 'Everglades birds', { drive: null }),
       ...birdsFrom(pond, 'fr-', 'Florida frogs', { from: 'Frogs', drive: null }),
       ...birdsFrom(pond, 'nt-', 'Night', { from: 'In the trees', drive: null }),
+      { ...pick(grounds, 'diver'), id: 'diver', label: 'Black-throated diver', group: 'Night' },
+      { ...pick(grounds, 'fox'), id: 'fox', label: 'A fox barking, far off', group: 'Night' },
       { ...pick(pond, 'alligator'), id: 'alligator' },
       { id: 'brown', type: 'synth', synth: 'noise', color: 'brown', label: 'Brown noise', icon: 'noise', level: 0, gain: 0.5, group: 'Noise' },
       { id: 'pink', type: 'synth', synth: 'noise', color: 'pink', label: 'Pink noise', icon: 'noise', level: 0, gain: 0.35 },
@@ -640,7 +692,7 @@ export function buildScenes(pools) {
     (l.type === 'pulse' && l.tick);
 
   // a scene whose recordings aren't installed drops out entirely, rather than showing up silent
-  return [storm, waterfall, garden, butterfly, glades, pond, mansion, snow, halloween, christmas, lake, kitchens, den, eyrie, study, afloat, afloatStorm, mixer]
+  return [storm, waterfall, garden, butterfly, glades, pond, mansion, snow, halloween, christmas, lake, kitchens, den, eyrie, study, grounds, afloat, afloatStorm, mixer]
     .map((s) => ({ ...s, layers: s.layers.filter((l) => l && l.id && usable(l)) }))
     .filter((s) => s.layers.some((l) => l.type !== 'synth') && (s.requires || []).every((k) => list(k).length));
 }

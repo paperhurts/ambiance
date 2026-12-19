@@ -828,3 +828,16 @@ dialog input[type='text'] {
   z-index: 50;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
 }
+
+/* ?wallpaper=<scene>: the picture alone, to leave up all day */
+.wallpaper,
+.wallpaper * {
+  cursor: none !important;
+}
+.wallpaper .player .bar,
+.wallpaper .player .status,
+.wallpaper .player .sheet,
+.wallpaper .now,
+.wallpaper .toast {
+  display: none !important;
+}

@@ -85,6 +85,96 @@ vec3 nz(vec2 x){vec2 p=floor(x),f=x-p;vec4 t=tx(p);vec2 u=f*f*(3.0-2.0*f);vec2 d
 `;
 
 // ---------------------------------------------------------------------------------------------
+// How many pixels of world to work out each frame.
+//
+// Where the browser will say how long the graphics chip spent on a frame, that is the measure:
+// the size is steered to keep the chip working about a third of the time, which holds 30 frames
+// a second with room to spare and doesn't cook a phone left running all evening.
+//
+// Elsewhere (iPhones, mostly) all there is to go on is whether frames arrive on time. The size
+// grows while they do and shrinks when they don't, and after a stumble it waits before growing
+// again, longer each time, so a device settles instead of hunting. Late frames aren't always our
+// doing, though (a browser that is saving power draws slowly whatever is asked of it), so if
+// shrinking doesn't bring them back on time the size is put back and left alone.
+export class Pacer {
+  constructor(P, settled) {
+    this.P = P;
+    this.min = 40000;
+    this.max = 1600000;
+    this.buf = [];
+    this.gbuf = [];
+    this.ok = 0;
+    this.stuck = 0; // how long it has been too slow at the smallest size
+    this.hold = 0;
+    this.deaf = 0;
+    this.wait = 20000;
+    this.from = null; // where a run of late frames began: { P, med }
+    this.timed = false;
+    this.fast = !settled; // first time on this device: climb quickly while the picture fades in
+  }
+  get size() {
+    return clamp(this.P, this.min, this.max);
+  }
+  // the chip's time on one frame, in ms. Returns true when the size changed.
+  gpu(ms) {
+    if (!(ms > 0.05)) return false; // some drivers answer 0: no use
+    this.timed = true;
+    this.gbuf.push(ms);
+    if (this.gbuf.length < 9) return false;
+    const a = this.gbuf.sort((x, y) => x - y);
+    const med = a[a.length >> 1];
+    this.gbuf = [];
+    this.ms = med; // the last reading, for the curious
+    const before = this.size;
+    if (med > 14.5) this.P = before * clamp(11 / med, 0.55, 0.92);
+    else if (med < 8) this.P = before * Math.min(this.fast ? 1.6 : 1.25, 10.5 / med);
+    else this.fast = false;
+    this.P = clamp(this.P, this.min, this.max);
+    this.stuck = med > 30 && before <= this.min * 1.01 ? this.stuck + 1 : 0;
+    return Math.abs(this.P - before) > 1;
+  }
+  // ms since the last frame drawn (they're drawn at most every 33). Returns true when the size changed.
+  frame(ms, now) {
+    if (this.timed) return false;
+    if (ms > 400 || now < this.deaf) {
+      this.buf.length = 0; // a hiccup or a hidden tab, not a measurement
+      return false;
+    }
+    this.buf.push(ms);
+    if (this.buf.length < 16) return false;
+    const a = this.buf.sort((x, y) => x - y);
+    const med = a[a.length >> 1];
+    this.buf = [];
+    const before = this.size;
+    if (med > 41) {
+      this.ok = 0;
+      this.fast = false;
+      if (!this.from) this.from = { P: before, med };
+      else if (before <= this.from.P * 0.62 && med > this.from.med * 0.9) {
+        // much smaller and no quicker: the lateness isn't ours. Put it back and stop listening a while.
+        this.P = this.from.P;
+        this.from = null;
+        this.stuck = 0;
+        this.deaf = now + 120000;
+        return true;
+      }
+      this.stuck = before <= this.min * 1.01 ? this.stuck + 1 : 0;
+      this.P = Math.max(this.min, before * (med > 60 ? 0.7 : 0.84));
+      this.hold = now + this.wait;
+      this.wait = Math.min(this.wait * 2, 480000);
+    } else if (med < 36.5) {
+      this.stuck = 0;
+      this.from = null;
+      if (++this.ok >= (this.fast ? 1 : 3) && now > this.hold && before < this.max) {
+        this.ok = 0;
+        this.P = Math.min(this.max, before * (this.fast ? 1.3 : 1.12));
+      }
+    }
+    return Math.abs(this.P - before) > 1;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // A scene drawn on the graphics chip. It looks to the player like a painting does (resize, start,
 // stop, event, and destroy when it's done with), and becomes one if it has to: where there's no
 // WebGL, where a shader won't build, where the context is taken away and not given back, or where
@@ -121,6 +211,7 @@ export class World {
     this.timers = new Set();
     this.maxPixels = maxPixels;
     this.coarse = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);
+    this.fps = clamp(Number(query.get('fps')) || 30, 5, 30); // ?fps=15 draws less often (a picture left up all day)
 
     const cv = document.createElement('canvas');
     cv.className = 'stage-gl';
@@ -289,7 +380,7 @@ export class World {
       if (!this.running) return;
       this.raf = requestAnimationFrame(loop);
       const ms = now - last;
-      if (ms < 1000 / 31) return; // 30 frames a second is plenty, and kinder to a battery
+      if (ms < 1000 / (this.fps + 1)) return; // 30 frames a second is plenty, and kinder to a battery
       last = now;
       if (document.hidden || this.lost) return;
       const dt = Math.min(ms / 1000, 0.1);

@@ -21,7 +21,7 @@
 // this replaced takes over (world.js has that, and the rest of what 3D scenes share).
 
 import { store } from './store.js';
-import { World, TAU, clamp, lerp, sstep, rand, norm, dot, rng, f, nzv, VS, NOISE_GLSL } from './world.js';
+import { World, Pacer, TAU, clamp, lerp, sstep, rand, norm, dot, rng, f, nzv, VS, NOISE_GLSL } from './world.js';
 
 // ---------------------------------------------------------------------------------------------
 // The sea. One table, written out twice: as shader code, and as seaAt() below.
@@ -472,96 +472,6 @@ void main(){
   c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))+uJit)-0.5)*(1.6/255.0);
   gl_FragColor=vec4(c,1.0);
 }`;
-
-// ---------------------------------------------------------------------------------------------
-// How many pixels of world to work out each frame.
-//
-// Where the browser will say how long the graphics chip spent on a frame, that is the measure:
-// the size is steered to keep the chip working about a third of the time, which holds 30 frames
-// a second with room to spare and doesn't cook a phone left running all evening.
-//
-// Elsewhere (iPhones, mostly) all there is to go on is whether frames arrive on time. The size
-// grows while they do and shrinks when they don't, and after a stumble it waits before growing
-// again, longer each time, so a device settles instead of hunting. Late frames aren't always our
-// doing, though (a browser that is saving power draws slowly whatever is asked of it), so if
-// shrinking doesn't bring them back on time the size is put back and left alone.
-class Pacer {
-  constructor(P, settled) {
-    this.P = P;
-    this.min = 40000;
-    this.max = 1600000;
-    this.buf = [];
-    this.gbuf = [];
-    this.ok = 0;
-    this.stuck = 0; // how long it has been too slow at the smallest size
-    this.hold = 0;
-    this.deaf = 0;
-    this.wait = 20000;
-    this.from = null; // where a run of late frames began: { P, med }
-    this.timed = false;
-    this.fast = !settled; // first time on this device: climb quickly while the picture fades in
-  }
-  get size() {
-    return clamp(this.P, this.min, this.max);
-  }
-  // the chip's time on one frame, in ms. Returns true when the size changed.
-  gpu(ms) {
-    if (!(ms > 0.05)) return false; // some drivers answer 0: no use
-    this.timed = true;
-    this.gbuf.push(ms);
-    if (this.gbuf.length < 9) return false;
-    const a = this.gbuf.sort((x, y) => x - y);
-    const med = a[a.length >> 1];
-    this.gbuf = [];
-    this.ms = med; // the last reading, for the curious
-    const before = this.size;
-    if (med > 14.5) this.P = before * clamp(11 / med, 0.55, 0.92);
-    else if (med < 8) this.P = before * Math.min(this.fast ? 1.6 : 1.25, 10.5 / med);
-    else this.fast = false;
-    this.P = clamp(this.P, this.min, this.max);
-    this.stuck = med > 30 && before <= this.min * 1.01 ? this.stuck + 1 : 0;
-    return Math.abs(this.P - before) > 1;
-  }
-  // ms since the last frame drawn (they're drawn at most every 33). Returns true when the size changed.
-  frame(ms, now) {
-    if (this.timed) return false;
-    if (ms > 400 || now < this.deaf) {
-      this.buf.length = 0; // a hiccup or a hidden tab, not a measurement
-      return false;
-    }
-    this.buf.push(ms);
-    if (this.buf.length < 16) return false;
-    const a = this.buf.sort((x, y) => x - y);
-    const med = a[a.length >> 1];
-    this.buf = [];
-    const before = this.size;
-    if (med > 41) {
-      this.ok = 0;
-      this.fast = false;
-      if (!this.from) this.from = { P: before, med };
-      else if (before <= this.from.P * 0.62 && med > this.from.med * 0.9) {
-        // much smaller and no quicker: the lateness isn't ours. Put it back and stop listening a while.
-        this.P = this.from.P;
-        this.from = null;
-        this.stuck = 0;
-        this.deaf = now + 120000;
-        return true;
-      }
-      this.stuck = before <= this.min * 1.01 ? this.stuck + 1 : 0;
-      this.P = Math.max(this.min, before * (med > 60 ? 0.7 : 0.84));
-      this.hold = now + this.wait;
-      this.wait = Math.min(this.wait * 2, 480000);
-    } else if (med < 36.5) {
-      this.stuck = 0;
-      this.from = null;
-      if (++this.ok >= (this.fast ? 1 : 3) && now > this.hold && before < this.max) {
-        this.ok = 0;
-        this.P = Math.min(this.max, before * (this.fast ? 1.3 : 1.12));
-      }
-    }
-    return Math.abs(this.P - before) > 1;
-  }
-}
 
 export class Storm3D extends World {
   constructor(stage, engine, makeFallback) {

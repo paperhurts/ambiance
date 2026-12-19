@@ -21,7 +21,9 @@ Entry fields (see tools/sources/*.json):
             limit_db (how much peak limiting a shot may use to reach its loudness; default 6),
             widen (seconds: make stereo from a mono recording by offsetting the right channel),
             tag (for the engine, e.g. "near"/"far" thunder), fade_in, fade_out (seconds), what (credit label),
-            tame (dB: gently compress whatever sticks out of a bed by more than this, e.g. a slap of water)
+            tame (dB: gently compress whatever sticks out of a bed by more than this, e.g. a slap of water),
+            only_channel (0 = left, 1 = right: use that channel alone rather than a mix of both, for a
+            spaced pair of microphones whose channels partly cancel when they are added together)
 """
 import hashlib
 import json
@@ -67,9 +69,11 @@ def fetch(entry):
     return path
 
 
-def decode(path, start, end, channels):
-    cmd = ["ffmpeg", "-v", "error", "-ss", str(start), "-t", str(end - start), "-i", path,
-           "-ac", str(channels), "-ar", str(RATE), "-f", "f32le", "-"]
+def decode(path, start, end, channels, only=None):
+    cmd = ["ffmpeg", "-v", "error", "-ss", str(start), "-t", str(end - start), "-i", path]
+    if only is not None:
+        cmd += ["-af", f"pan=mono|c0=c{int(only)}"]
+    cmd += ["-ac", str(channels), "-ar", str(RATE), "-f", "f32le", "-"]
     x = np.frombuffer(run(cmd).stdout, dtype=np.float32).copy()
     return x.reshape(-1, channels)
 
@@ -142,7 +146,7 @@ def process(e):
         x = widen(mono, float(e["widen"]), int((end - start) * RATE))
         ch = 2
     else:
-        x = decode(src, start, end, ch)
+        x = decode(src, start, end, ch, e.get("only_channel"))
 
     chain = []
     hp = e.get("hp", 25 if kind == "bed" else 60)
@@ -201,13 +205,15 @@ def process(e):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):  # a Windows console or pipe may not speak UTF-8
+        stream.reconfigure(encoding="utf-8", errors="replace")
     only = sys.argv[1] if len(sys.argv) > 1 else None
     entries = []
     for f in sorted(os.listdir(SOURCES)):
         if f.endswith(".json"):
-            entries += json.load(open(os.path.join(SOURCES, f)))
+            entries += json.load(open(os.path.join(SOURCES, f), encoding="utf-8"))
     manifest_path = os.path.join(OUT, "manifest.json")
-    old = json.load(open(manifest_path)) if os.path.exists(manifest_path) else {"pools": {}}
+    old = json.load(open(manifest_path, encoding="utf-8")) if os.path.exists(manifest_path) else {"pools": {}}
     pools = {} if not only else {k: v for k, v in old.get("pools", {}).items() if not k.startswith(only)}
     for e in entries:
         if only and not e["key"].startswith(only):
@@ -232,11 +238,11 @@ def main():
         })
     files = sorted({i["file"] for v in pools.values() for i in v} | {"audio/silence.mp3"})
     manifest = {"pools": dict(sorted(pools.items())), "files": files, "credits": credits}
-    json.dump(manifest, open(manifest_path, "w"), indent=1)
+    json.dump(manifest, open(manifest_path, "w", encoding="utf-8"), indent=1)
     # remove encoded files nothing refers to any more
     for dirpath, _, names in os.walk(OUT):
         for n in names:
-            rel = os.path.relpath(os.path.join(dirpath, n), os.path.join(ROOT, "site"))
+            rel = os.path.relpath(os.path.join(dirpath, n), os.path.join(ROOT, "site")).replace(os.sep, "/")
             if n.endswith((".m4a", ".mp3")) and n != "silence.mp3" and rel not in files:
                 os.remove(os.path.join(dirpath, n))
     total = sum(os.path.getsize(os.path.join(ROOT, "site", f)) for f in files if os.path.exists(os.path.join(ROOT, "site", f)))
